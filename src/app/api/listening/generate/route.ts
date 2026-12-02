@@ -45,7 +45,7 @@ export async function POST(req: NextRequest) {
     const wordCount = wordCounts[level] ?? 150;
 
     const model = genAI.getGenerativeModel({
-      model: "gemini-1.5-flash",
+      model: "gemini-2.0-flash",
       systemInstruction: `You are a language learning content creator. Generate natural, engaging ${contentType} transcripts in ${language} for ${level} learners.`,
       generationConfig: {
         responseMimeType: "application/json",
