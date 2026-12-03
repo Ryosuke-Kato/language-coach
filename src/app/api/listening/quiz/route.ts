@@ -36,7 +36,7 @@ export async function POST(req: NextRequest) {
     const safeTranscript = String(transcript).slice(0, MAX_TRANSCRIPT_LENGTH);
 
     const model = genAI.getGenerativeModel({
-      model: "gemini-1.5-flash",
+      model: "gemini-2.0-flash",
       systemInstruction: `You are a language learning assessment expert. Create comprehension quiz questions in English about ${language} content for ${level} learners.`,
       generationConfig: { responseMimeType: "application/json" },
     });

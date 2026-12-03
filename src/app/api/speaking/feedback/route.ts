@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
       : "the detected language";
 
     const model = genAI.getGenerativeModel({
-      model: "gemini-1.5-flash",
+      model: "gemini-2.0-flash",
       systemInstruction: `You are a professional language coach analyzing a conversation by ${level} learners. Provide constructive, encouraging feedback. If the transcript language differs from what was declared, note it.`,
       generationConfig: { responseMimeType: "application/json" },
     });
