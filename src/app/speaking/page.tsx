@@ -21,7 +21,6 @@ import { ModuleHeader } from "@/components/shared/ModuleHeader";
 import { StepIndicator } from "@/components/shared/StepIndicator";
 import { RecordingCharacter } from "@/components/speaking/RecordingCharacter";
 import type {
-  Level,
   TimeLimit,
   SpeakingSettings,
   SpeakingFeedback,
@@ -29,7 +28,6 @@ import type {
   SpeakingStep,
 } from "@/types";
 
-const LEVELS: Level[] = ["A1", "A2", "B1", "B2"];
 const TIME_LIMITS: TimeLimit[] = [1, 3];
 
 const STEPS = ["Settings", "Record", "Feedback", "Results"];
@@ -61,7 +59,6 @@ export default function SpeakingPage() {
   const [settings, setSettings] = useState<SpeakingSettings>({
     timeLimit: 1,
   });
-  const [level, setLevel] = useState<Level>("B1");
   const [isRecording, setIsRecording] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [feedback, setFeedback] = useState<SpeakingFeedback | null>(null);
@@ -169,7 +166,6 @@ export default function SpeakingPage() {
         body: JSON.stringify({
           transcript,
           detectedLanguage,
-          level,
         }),
       });
 
@@ -283,26 +279,6 @@ export default function SpeakingPage() {
             </div>
 
             <div className="grid gap-5">
-              {/* Level */}
-              <div className="space-y-3">
-                <Label className="text-base font-medium">Your Level</Label>
-                <div className="flex gap-3">
-                  {LEVELS.map((l) => (
-                    <button
-                      key={l}
-                      onClick={() => setLevel(l)}
-                      className={`flex-1 py-3 rounded-xl text-sm font-semibold transition-colors min-h-[52px] ${
-                        level === l
-                          ? "bg-blue-400 text-white"
-                          : "bg-muted hover:bg-accent active:bg-accent"
-                      }`}
-                    >
-                      {l}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
               {/* Time Limit */}
               <div className="space-y-3">
                 <Label className="text-base font-medium">Time Limit</Label>

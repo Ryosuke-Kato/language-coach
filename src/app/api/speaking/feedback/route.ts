@@ -6,7 +6,6 @@ import { DEMO_FEEDBACK } from "@/lib/mockData";
 const isDemo = () =>
   process.env.NEXT_PUBLIC_DEMO_MODE === "true" || !process.env.GEMINI_API_KEY;
 
-const ALLOWED_LEVELS = ["A1", "A2", "B1", "B2"];
 const MAX_TRANSCRIPT_LENGTH = 3000;
 
 export async function POST(req: NextRequest) {
@@ -21,11 +20,8 @@ export async function POST(req: NextRequest) {
   try {
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
     const body = await req.json();
-    const { transcript, detectedLanguage, level } = body;
+    const { transcript, detectedLanguage } = body;
 
-    if (!ALLOWED_LEVELS.includes(level)) {
-      return NextResponse.json({ error: "Invalid level" }, { status: 400 });
-    }
     if (!transcript || typeof transcript !== "string") {
       return NextResponse.json({ error: "Transcript is required" }, { status: 400 });
     }
@@ -36,8 +32,9 @@ export async function POST(req: NextRequest) {
 
     const interaction = await ai.interactions.create({
       model: "gemini-4-hydrogen",
-      system_instruction: `You are a professional language coach analyzing a conversation by ${level} learners. Provide constructive, encouraging feedback. If the transcript language differs from what was declared, note it.`,
-      input: `Analyze this conversation. Declared language: ${language}. Level: ${level}.
+      system_instruction: `You are a professional language coach analyzing a spoken conversation. Infer the speakers' proficiency level from the transcript itself, then provide constructive, encouraging feedback. If the language spoken differs from what was declared, note it.`,
+      input: `Analyze this conversation. Declared language: ${language}.
+Infer the learner level from vocabulary and grammar complexity (A1/A2/B1/B2/C1/C2).
 Also confirm or correct the actual language spoken in the transcript.
 
 Transcript:
