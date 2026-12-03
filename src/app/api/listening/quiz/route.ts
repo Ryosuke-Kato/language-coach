@@ -37,13 +37,14 @@ export async function POST(req: NextRequest) {
 
     const interaction = await ai.interactions.create({
       model: "gemini-4-hydrogen",
-      system_instruction: `You are a language learning assessment expert. Create comprehension quiz questions in English about ${language} content for ${level} learners.`,
-      input: `Based on this ${language} transcript, create 5 multiple-choice comprehension questions in English.
+      system_instruction: `You are a language learning assessment expert. Create comprehension quiz questions entirely in ${language} for ${level} learners. Both the question text and all answer options must be written in ${language}.`,
+      input: `Based on this ${language} transcript, create 5 multiple-choice comprehension questions written entirely in ${language}.
 
 Transcript:
 ${safeTranscript}
 
-Return JSON: { "questions": [{ "id": 1, "question": "...", "options": ["A","B","C","D"], "correctIndex": 0 }] }`,
+Return JSON: { "questions": [{ "id": 1, "question": "...", "options": ["A","B","C","D"], "correctIndex": 0 }] }
+Important: every question and every option must be in ${language}.`,
       response_format: { type: "text", mime_type: "application/json" },
       store: false,
     });
