@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { GoogleGenAI } from "@google/genai";
 import { requireIdentity } from "../../../../../cursor/identity";
 import { DEMO_FEEDBACK } from "@/lib/mockData";
 
@@ -19,7 +19,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
+    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
     const body = await req.json();
     const { transcript, detectedLanguage, level } = body;
 
@@ -34,14 +34,10 @@ export async function POST(req: NextRequest) {
       ? detectedLanguage
       : "the detected language";
 
-    const model = genAI.getGenerativeModel({
-      model: "gemini-2.0-flash",
-      systemInstruction: `You are a professional language coach analyzing a conversation by ${level} learners. Provide constructive, encouraging feedback. If the transcript language differs from what was declared, note it.`,
-      generationConfig: { responseMimeType: "application/json" },
-    });
-
-    const result = await model.generateContent(
-      `Analyze this conversation. Declared language: ${language}. Level: ${level}.
+    const interaction = await ai.interactions.create({
+      model: "gemini-4-hydrogen",
+      system_instruction: `You are a professional language coach analyzing a conversation by ${level} learners. Provide constructive, encouraging feedback. If the transcript language differs from what was declared, note it.`,
+      input: `Analyze this conversation. Declared language: ${language}. Level: ${level}.
 Also confirm or correct the actual language spoken in the transcript.
 
 Transcript:
@@ -63,10 +59,12 @@ Return JSON:
   ]
 }
 
-Include 4-6 feedback points and 3 quiz questions.`
-    );
+Include 4-6 feedback points and 3 quiz questions.`,
+      response_format: { type: "text", mime_type: "application/json" },
+      store: false,
+    });
 
-    const data = JSON.parse(result.response.text());
+    const data = JSON.parse(interaction.output_text ?? "{}");
     return NextResponse.json(data, {
       headers: { "cache-control": "private, no-store" },
     });

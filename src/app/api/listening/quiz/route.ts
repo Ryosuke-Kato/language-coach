@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { GoogleGenAI } from "@google/genai";
 import { requireIdentity } from "../../../../../cursor/identity";
 import { DEMO_QUIZ } from "@/lib/mockData";
 
@@ -20,7 +20,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
+    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
     const body = await req.json();
     const { transcript, language, level } = body;
 
@@ -35,22 +35,20 @@ export async function POST(req: NextRequest) {
     }
     const safeTranscript = String(transcript).slice(0, MAX_TRANSCRIPT_LENGTH);
 
-    const model = genAI.getGenerativeModel({
-      model: "gemini-2.0-flash",
-      systemInstruction: `You are a language learning assessment expert. Create comprehension quiz questions in English about ${language} content for ${level} learners.`,
-      generationConfig: { responseMimeType: "application/json" },
-    });
-
-    const result = await model.generateContent(
-      `Based on this ${language} transcript, create 5 multiple-choice comprehension questions in English.
+    const interaction = await ai.interactions.create({
+      model: "gemini-4-hydrogen",
+      system_instruction: `You are a language learning assessment expert. Create comprehension quiz questions in English about ${language} content for ${level} learners.`,
+      input: `Based on this ${language} transcript, create 5 multiple-choice comprehension questions in English.
 
 Transcript:
 ${safeTranscript}
 
-Return JSON: { "questions": [{ "id": 1, "question": "...", "options": ["A","B","C","D"], "correctIndex": 0 }] }`
-    );
+Return JSON: { "questions": [{ "id": 1, "question": "...", "options": ["A","B","C","D"], "correctIndex": 0 }] }`,
+      response_format: { type: "text", mime_type: "application/json" },
+      store: false,
+    });
 
-    const data = JSON.parse(result.response.text());
+    const data = JSON.parse(interaction.output_text ?? "{}");
     return NextResponse.json(data, {
       headers: { "cache-control": "private, no-store" },
     });
