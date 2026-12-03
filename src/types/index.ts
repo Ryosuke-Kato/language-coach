@@ -20,7 +20,6 @@ export interface QuizQuestion {
 
 export interface ListeningContent {
   transcript: string;
-  audioUrl: string;
   title: string;
   duration: number;
 }
@@ -34,7 +33,6 @@ export type ListeningStep =
 
 // Speaking module types
 export interface SpeakingSettings {
-  language: Language;
   timeLimit: TimeLimit;
 }
 
@@ -42,6 +40,7 @@ export interface SpeakingFeedback {
   overallScore: number;
   points: FeedbackPoint[];
   summary: string;
+  detectedLanguage?: string;
 }
 
 export interface FeedbackPoint {
