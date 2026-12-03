@@ -25,6 +25,8 @@ import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { ModuleHeader } from "@/components/shared/ModuleHeader";
 import { StepIndicator } from "@/components/shared/StepIndicator";
+import { QuotaBanner } from "@/components/shared/QuotaBanner";
+import { QUOTA_EXCEEDED_CODE } from "@/lib/geminiErrors";
 import type {
   Language,
   Level,
@@ -106,6 +108,7 @@ export default function ListeningPage() {
   const keepaliveRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [ttsError, setTtsError] = useState<string | null>(null);
   const [ttsSupported, setTtsSupported] = useState(true);
+  const [quotaError, setQuotaError] = useState<string | null>(null);
 
   // Whether to use the Gemini-generated audio (vs browser Web Speech API fallback)
   const useHtmlAudio = audioUrl !== null;
@@ -297,7 +300,10 @@ export default function ListeningPage() {
         body: JSON.stringify(settings),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Generation failed");
+      if (!res.ok) {
+        if (data.code === QUOTA_EXCEEDED_CODE) { setQuotaError(data.error); setStep("settings"); return; }
+        throw new Error(data.error ?? "Generation failed");
+      }
       setContent(data);
       setCharIndex(0);
 
@@ -325,7 +331,10 @@ export default function ListeningPage() {
       ]);
 
       const qData = await qRes.json();
-      if (!qRes.ok) throw new Error(qData.error ?? "Quiz generation failed");
+      if (!qRes.ok) {
+        if (qData.code === QUOTA_EXCEEDED_CODE) { setQuotaError(qData.error); setStep("settings"); return; }
+        throw new Error(qData.error ?? "Quiz generation failed");
+      }
       setQuestions(qData.questions ?? []);
 
       // TTS audio (non-fatal if it fails — falls back to Web Speech API)
@@ -343,7 +352,12 @@ export default function ListeningPage() {
     } catch (err) {
       console.error(err);
       setStep("settings");
-      alert(`Generation failed: ${err instanceof Error ? err.message : String(err)}`);
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes(QUOTA_EXCEEDED_CODE) || msg.toLowerCase().includes("quota")) {
+        setQuotaError(msg);
+      } else {
+        alert(`Generation failed: ${msg}`);
+      }
     }
   }
 
@@ -462,6 +476,11 @@ export default function ListeningPage() {
       />
 
       <main className="flex-1 max-w-2xl mx-auto w-full px-4 py-6 sm:py-8">
+        {quotaError && (
+          <div className="mb-4">
+            <QuotaBanner message={quotaError} onDismiss={() => setQuotaError(null)} />
+          </div>
+        )}
         <div className="flex items-center justify-between mb-6 sm:mb-8">
           <StepIndicator steps={STEPS} currentStep={STEP_MAP[step]} color="bg-orange-400" />
           <span className="text-sm text-muted-foreground">{STEPS[STEP_MAP[step]]}</span>
