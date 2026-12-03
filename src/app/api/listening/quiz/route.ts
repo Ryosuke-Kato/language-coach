@@ -4,6 +4,8 @@ import { requireIdentity } from "../../../../../cursor/identity";
 import { DEMO_QUIZ } from "@/lib/mockData";
 import { isQuotaError, QUOTA_EXCEEDED_BODY } from "@/lib/geminiErrors";
 
+export const maxDuration = 60;
+
 const isDemo = () =>
   process.env.NEXT_PUBLIC_DEMO_MODE === "true" || !process.env.GEMINI_API_KEY;
 

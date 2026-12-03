@@ -295,11 +295,15 @@ export default function ListeningPage() {
     setAudioDuration(0);
 
     try {
-      const res = await fetch("/api/listening/generate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(settings),
-      });
+      const res = await fetchWithTimeout(
+        "/api/listening/generate",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(settings),
+        },
+        65_000  // slightly above server maxDuration so server error reaches client
+      );
       const data = (await safeJson(res)) as ListeningContent | null;
       if (!res.ok || !data) {
         const err = data as unknown as { code?: string; error?: string } | null;
