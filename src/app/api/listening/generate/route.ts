@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { GoogleGenAI } from "@google/genai";
 import { requireIdentity } from "../../../../../cursor/identity";
 import { DEMO_LISTENING } from "@/lib/mockData";
 
@@ -21,7 +21,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
+    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
     const body = await req.json();
     const { language, level, topic, contentType } = body;
 
@@ -44,21 +44,16 @@ export async function POST(req: NextRequest) {
     };
     const wordCount = wordCounts[level] ?? 150;
 
-    const model = genAI.getGenerativeModel({
-      model: "gemini-2.0-flash",
-      systemInstruction: `You are a language learning content creator. Generate natural, engaging ${contentType} transcripts in ${language} for ${level} learners.`,
-      generationConfig: {
-        responseMimeType: "application/json",
-        temperature: 0.8,
-      },
+    const interaction = await ai.interactions.create({
+      model: "gemini-4-hydrogen",
+      system_instruction: `You are a language learning content creator. Generate natural, engaging ${contentType} transcripts in ${language} for ${level} learners.`,
+      input: `Create a ${contentType} in ${language} at ${level} level about "${safeTopic}". Approximately ${wordCount} words.
+Return JSON: { "title": "...", "transcript": "..." }`,
+      response_format: { type: "text", mime_type: "application/json" },
+      store: false,
     });
 
-    const result = await model.generateContent(
-      `Create a ${contentType} in ${language} at ${level} level about "${safeTopic}". Approximately ${wordCount} words.
-Return JSON: { "title": "...", "transcript": "..." }`
-    );
-
-    const data = JSON.parse(result.response.text());
+    const data = JSON.parse(interaction.output_text ?? "{}");
     const duration = Math.ceil((data.transcript.split(/\s+/).length / 130) * 60);
 
     return NextResponse.json(

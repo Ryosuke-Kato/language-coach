@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { GoogleGenAI } from "@google/genai";
 import { requireIdentity } from "../../../../../cursor/identity";
 import { DEMO_TRANSCRIPT } from "@/lib/mockData";
 
@@ -18,7 +18,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
+    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
     const formData = await req.formData();
     const audioFile = formData.get("audio") as File;
 
@@ -26,29 +26,24 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "No audio file" }, { status: 400 });
     }
     if (audioFile.size > MAX_AUDIO_BYTES) {
-      return NextResponse.json(
-        { error: "Audio file too large (max 10 MB)" },
-        { status: 413 }
-      );
+      return NextResponse.json({ error: "Audio file too large (max 10 MB)" }, { status: 413 });
     }
 
     const bytes = await audioFile.arrayBuffer();
     const base64 = Buffer.from(bytes).toString("base64");
     const mimeType = audioFile.type || "audio/webm";
 
-    const model = genAI.getGenerativeModel({
-      model: "gemini-2.0-flash",
-      generationConfig: { responseMimeType: "application/json" },
+    const interaction = await ai.interactions.create({
+      model: "gemini-4-hydrogen",
+      input: [
+        { type: "audio", data: base64, mime_type: mimeType },
+        { type: "text", text: `Transcribe exactly what is said in this audio recording. Auto-detect the language being spoken.\nReturn JSON: { "transcript": "...", "detectedLanguage": "French" }\nUse the full English name for the language (e.g. "French", "Spanish", "Japanese", "Mandarin", "Vietnamese", "English").` },
+      ],
+      response_format: { type: "text", mime_type: "application/json" },
+      store: false,
     });
 
-    const result = await model.generateContent([
-      { inlineData: { mimeType, data: base64 } },
-      `Transcribe exactly what is said in this audio recording. Auto-detect the language being spoken.
-Return JSON: { "transcript": "...", "detectedLanguage": "French" }
-Use the full English name for the language (e.g. "French", "Spanish", "Japanese", "Mandarin", "Vietnamese", "English").`,
-    ]);
-
-    const data = JSON.parse(result.response.text());
+    const data = JSON.parse(interaction.output_text ?? "{}");
     return NextResponse.json(
       { transcript: data.transcript ?? "", detectedLanguage: data.detectedLanguage ?? "Unknown" },
       { headers: { "cache-control": "private, no-store" } }

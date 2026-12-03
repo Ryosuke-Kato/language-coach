@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { GoogleGenAI } from "@google/genai";
 import { requireIdentity } from "../../../../../cursor/identity";
 
 const isDemo = () =>
@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
+    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
     const formData = await req.formData();
     const image = formData.get("image") as File | null;
     if (!image) {
@@ -37,29 +37,24 @@ export async function POST(req: NextRequest) {
     if (!ALLOWED_IMAGE_TYPES.includes(mimeType)) {
       return NextResponse.json({ error: "Unsupported image type" }, { status: 400 });
     }
-
     if (image.size > MAX_IMAGE_BYTES) {
-      return NextResponse.json(
-        { error: "Image too large (max 5 MB)" },
-        { status: 413 }
-      );
+      return NextResponse.json({ error: "Image too large (max 5 MB)" }, { status: 413 });
     }
 
     const bytes = await image.arrayBuffer();
     const base64 = Buffer.from(bytes).toString("base64");
 
-    const model = genAI.getGenerativeModel({
-      model: "gemini-2.0-flash",
-      generationConfig: { responseMimeType: "application/json" },
+    const interaction = await ai.interactions.create({
+      model: "gemini-4-hydrogen",
+      input: [
+        { type: "image", data: base64, mime_type: mimeType },
+        { type: "text", text: `Identify 4–6 specific topics or keywords visible in this image that could serve as language learning conversation topics (e.g. places, activities, objects, situations). Be concise — 1–4 words each.\nReturn JSON: { "topics": ["...", "..."] }` },
+      ],
+      response_format: { type: "text", mime_type: "application/json" },
+      store: false,
     });
 
-    const result = await model.generateContent([
-      { inlineData: { mimeType, data: base64 } },
-      `Identify 4–6 specific topics or keywords visible in this image that could serve as language learning conversation topics (e.g. places, activities, objects, situations). Be concise — 1–4 words each.
-Return JSON: { "topics": ["...", "..."] }`,
-    ]);
-
-    const data = JSON.parse(result.response.text());
+    const data = JSON.parse(interaction.output_text ?? "{}");
     return NextResponse.json(
       { topics: data.topics ?? [] },
       { headers: { "cache-control": "private, no-store" } }
