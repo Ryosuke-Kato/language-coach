@@ -3,6 +3,9 @@ import { GoogleGenAI } from "@google/genai";
 import { requireIdentity } from "../../../../../cursor/identity";
 import type { Language } from "@/types";
 
+// TTS synthesis can be slow for long transcripts.
+export const maxDuration = 60;
+
 const isDemo = () =>
   process.env.NEXT_PUBLIC_DEMO_MODE === "true" || !process.env.GEMINI_API_KEY;
 

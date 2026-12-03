@@ -4,6 +4,9 @@ import { requireIdentity } from "../../../../../cursor/identity";
 import { DEMO_LISTENING } from "@/lib/mockData";
 import { isQuotaError, QUOTA_EXCEEDED_BODY } from "@/lib/geminiErrors";
 
+// Allow up to 60 s — Gemini generation can take 20-40 s for longer content.
+export const maxDuration = 60;
+
 const isDemo = () =>
   process.env.NEXT_PUBLIC_DEMO_MODE === "true" || !process.env.GEMINI_API_KEY;
 
