@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenAI } from "@google/genai";
 import { requireIdentity } from "../../../../../cursor/identity";
 import { DEMO_LISTENING } from "@/lib/mockData";
+import { isQuotaError, QUOTA_EXCEEDED_BODY } from "@/lib/geminiErrors";
 
 const isDemo = () =>
   process.env.NEXT_PUBLIC_DEMO_MODE === "true" || !process.env.GEMINI_API_KEY;
@@ -62,6 +63,7 @@ Return JSON: { "title": "...", "transcript": "..." }`,
     );
   } catch (err: unknown) {
     console.error("Listening generate error:", err);
+    if (isQuotaError(err)) return NextResponse.json(QUOTA_EXCEEDED_BODY, { status: 429 });
     const message = err instanceof Error ? err.message : String(err);
     return NextResponse.json({ error: message }, { status: 500 });
   }

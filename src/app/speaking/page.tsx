@@ -19,6 +19,8 @@ import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { ModuleHeader } from "@/components/shared/ModuleHeader";
 import { StepIndicator } from "@/components/shared/StepIndicator";
+import { QuotaBanner } from "@/components/shared/QuotaBanner";
+import { QUOTA_EXCEEDED_CODE } from "@/lib/geminiErrors";
 import { RecordingCharacter } from "@/components/speaking/RecordingCharacter";
 import type {
   TimeLimit,
@@ -66,6 +68,7 @@ export default function SpeakingPage() {
   const [userAnswers, setUserAnswers] = useState<Record<number, number>>({});
   const [showQuiz, setShowQuiz] = useState(false);
   const [processingMsg, setProcessingMsg] = useState("Transcribing audio...");
+  const [quotaError, setQuotaError] = useState<string | null>(null);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -154,6 +157,7 @@ export default function SpeakingPage() {
 
       if (!tRes.ok) {
         const tErr = await tRes.json().catch(() => ({}));
+        if (tErr.code === QUOTA_EXCEEDED_CODE) { setQuotaError(tErr.error); setStep("recording"); return; }
         throw new Error(tErr.error ?? "Transcription failed");
       }
       const { transcript, detectedLanguage } = await tRes.json();
@@ -171,6 +175,7 @@ export default function SpeakingPage() {
 
       if (!fRes.ok) {
         const fErr = await fRes.json().catch(() => ({}));
+        if (fErr.code === QUOTA_EXCEEDED_CODE) { setQuotaError(fErr.error); setStep("recording"); return; }
         throw new Error(fErr.error ?? "Feedback failed");
       }
       const fData = await fRes.json();
@@ -244,6 +249,11 @@ export default function SpeakingPage() {
       />
 
       <main className="flex-1 max-w-2xl mx-auto w-full px-4 py-6 sm:py-8">
+        {quotaError && (
+          <div className="mb-4">
+            <QuotaBanner message={quotaError} onDismiss={() => setQuotaError(null)} />
+          </div>
+        )}
         {/* Step indicator */}
         <div className="flex items-center justify-between mb-6 sm:mb-8">
           <StepIndicator
