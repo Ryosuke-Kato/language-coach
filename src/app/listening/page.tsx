@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import {
   Headphones,
   Play,
@@ -14,6 +14,7 @@ import {
   Tag,
   Upload,
   Loader2,
+  Volume2,
 } from "lucide-react";
 
 const IS_DEMO = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
@@ -86,6 +87,12 @@ export default function ListeningPage() {
   const [charIndex, setCharIndex] = useState(0);
   const [loadingMsg, setLoadingMsg] = useState("Generating content...");
 
+  // Audio state
+  const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  const [audioCurrentTime, setAudioCurrentTime] = useState(0);
+  const [audioDuration, setAudioDuration] = useState(0);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
   // Topic mode
   const [topicMode, setTopicMode] = useState<TopicMode>("keyword");
   const [useOtherKeyword, setUseOtherKeyword] = useState(false);
@@ -100,6 +107,9 @@ export default function ListeningPage() {
   const [ttsError, setTtsError] = useState<string | null>(null);
   const [ttsSupported, setTtsSupported] = useState(true);
 
+  // Whether to use the Gemini-generated audio (vs browser Web Speech API fallback)
+  const useHtmlAudio = audioUrl !== null;
+
   useEffect(() => {
     if (typeof window !== "undefined" && !window.speechSynthesis) {
       setTtsSupported(false);
@@ -112,16 +122,37 @@ export default function ListeningPage() {
 
   // Stop speech when leaving listen step
   useEffect(() => {
-    if (step !== "listening" && typeof window !== "undefined") {
-      window.speechSynthesis?.cancel();
+    if (step !== "listening") {
+      if (typeof window !== "undefined") window.speechSynthesis?.cancel();
+      if (audioRef.current) {
+        audioRef.current.pause();
+      }
       setIsPlaying(false);
       if (keepaliveRef.current) clearInterval(keepaliveRef.current);
     }
   }, [step]);
 
+  // Wire up HTML audio element events
+  const handleAudioTimeUpdate = useCallback(() => {
+    if (audioRef.current) {
+      setAudioCurrentTime(audioRef.current.currentTime);
+    }
+  }, []);
+
+  const handleAudioEnded = useCallback(() => {
+    setIsPlaying(false);
+    if (content && audioRef.current) {
+      setAudioCurrentTime(audioRef.current.duration);
+    }
+  }, [content]);
+
+  const handleAudioLoadedMetadata = useCallback(() => {
+    if (audioRef.current) {
+      setAudioDuration(audioRef.current.duration);
+    }
+  }, []);
+
   function startKeepalive() {
-    // Chromium bug: speechSynthesis silently pauses after ~15 s without user interaction.
-    // Calling pause()+resume() periodically prevents it.
     if (keepaliveRef.current) clearInterval(keepaliveRef.current);
     keepaliveRef.current = setInterval(() => {
       const synth = window.speechSynthesis;
@@ -144,12 +175,9 @@ export default function ListeningPage() {
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = lang;
     utterance.rate = ["A1", "A2"].includes(settings.level) ? 0.85 : 1.0;
-
-    // Try to find a voice that matches the requested language
     const voices = window.speechSynthesis.getVoices();
     const match = voices.find((v) => v.lang.startsWith(lang.split("-")[0]));
     if (match) utterance.voice = match;
-
     utterance.onboundary = (e) => setCharIndex(e.charIndex);
     utterance.onend = () => {
       setIsPlaying(false);
@@ -157,7 +185,6 @@ export default function ListeningPage() {
       if (content) setCharIndex(content.transcript.length);
     };
     utterance.onerror = (e) => {
-      // "interrupted" fires on cancel() — not a real error
       if (e.error === "interrupted" || e.error === "canceled") return;
       console.error("SpeechSynthesis error:", e.error);
       setIsPlaying(false);
@@ -173,14 +200,12 @@ export default function ListeningPage() {
     const synth = window.speechSynthesis;
     const voices = synth.getVoices();
     if (voices.length > 0) {
-      // Voices already loaded
       const utterance = createUtterance(text);
       utteranceRef.current = utterance;
       synth.speak(utterance);
       setIsPlaying(true);
       startKeepalive();
     } else {
-      // Wait for voices to load (required on first call in some browsers)
       synth.onvoiceschanged = () => {
         synth.onvoiceschanged = null;
         const utterance = createUtterance(text);
@@ -189,7 +214,6 @@ export default function ListeningPage() {
         setIsPlaying(true);
         startKeepalive();
       };
-      // Fallback: some browsers never fire onvoiceschanged, try anyway after a tick
       setTimeout(() => {
         if (!synth.speaking) {
           const utterance = createUtterance(text);
@@ -204,13 +228,27 @@ export default function ListeningPage() {
 
   function togglePlay() {
     if (typeof window === "undefined" || !content) return;
+    setTtsError(null);
+
+    if (useHtmlAudio && audioRef.current) {
+      if (isPlaying) {
+        audioRef.current.pause();
+        setIsPlaying(false);
+      } else {
+        audioRef.current.play().then(() => setIsPlaying(true)).catch((e) => {
+          console.error("Audio play error:", e);
+          setTtsError("Audio playback failed. Try reloading the page.");
+        });
+      }
+      return;
+    }
+
+    // Web Speech API fallback
     if (!ttsSupported) {
       setTtsError("Text-to-speech is not supported in this browser. Use the transcript below.");
       return;
     }
     const synth = window.speechSynthesis;
-    setTtsError(null);
-
     if (isPlaying) {
       synth.pause();
       stopKeepalive();
@@ -228,18 +266,29 @@ export default function ListeningPage() {
 
   function handleRestart() {
     if (typeof window === "undefined" || !content) return;
+    setTtsError(null);
+
+    if (useHtmlAudio && audioRef.current) {
+      audioRef.current.currentTime = 0;
+      setAudioCurrentTime(0);
+      audioRef.current.play().then(() => setIsPlaying(true)).catch(console.error);
+      return;
+    }
+
     const synth = window.speechSynthesis;
     synth.cancel();
     stopKeepalive();
     setCharIndex(0);
     setIsPlaying(false);
-    setTtsError(null);
     setTimeout(() => speakWithVoiceReady(content.transcript), 100);
   }
 
   async function handleGenerate() {
     setStep("loading");
     setLoadingMsg("Generating transcript...");
+    setAudioUrl(null);
+    setAudioCurrentTime(0);
+    setAudioDuration(0);
 
     try {
       const res = await fetch("/api/listening/generate", {
@@ -252,19 +301,44 @@ export default function ListeningPage() {
       setContent(data);
       setCharIndex(0);
 
-      setLoadingMsg("Generating quiz questions...");
-      const qRes = await fetch("/api/listening/quiz", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          transcript: data.transcript,
-          language: settings.language,
-          level: settings.level,
+      setLoadingMsg("Generating quiz & audio...");
+
+      // Fetch quiz and TTS audio in parallel
+      const [qRes, ttsRes] = await Promise.all([
+        fetch("/api/listening/quiz", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            transcript: data.transcript,
+            language: settings.language,
+            level: settings.level,
+          }),
         }),
-      });
+        fetch("/api/listening/tts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            transcript: data.transcript,
+            language: settings.language,
+          }),
+        }),
+      ]);
+
       const qData = await qRes.json();
       if (!qRes.ok) throw new Error(qData.error ?? "Quiz generation failed");
       setQuestions(qData.questions ?? []);
+
+      // TTS audio (non-fatal if it fails — falls back to Web Speech API)
+      if (ttsRes.ok) {
+        const ttsData = await ttsRes.json();
+        if (ttsData.audio) {
+          const mimeType = ttsData.mimeType ?? "audio/wav";
+          const bytes = Uint8Array.from(atob(ttsData.audio), (c) => c.charCodeAt(0));
+          const blob = new Blob([bytes], { type: mimeType });
+          setAudioUrl(URL.createObjectURL(blob));
+        }
+      }
+
       setStep("listening");
     } catch (err) {
       console.error(err);
@@ -331,6 +405,7 @@ export default function ListeningPage() {
   }
 
   function formatTime(s: number) {
+    if (!isFinite(s) || isNaN(s)) return "0:00";
     const m = Math.floor(s / 60);
     const sec = Math.floor(s % 60);
     return `${m}:${sec.toString().padStart(2, "0")}`;
@@ -346,6 +421,11 @@ export default function ListeningPage() {
 
   function handleRetry() {
     if (typeof window !== "undefined") window.speechSynthesis.cancel();
+    if (audioRef.current) audioRef.current.pause();
+    if (audioUrl) URL.revokeObjectURL(audioUrl);
+    setAudioUrl(null);
+    setAudioCurrentTime(0);
+    setAudioDuration(0);
     setStep("settings");
     setContent(null);
     setQuestions([]);
@@ -355,13 +435,26 @@ export default function ListeningPage() {
     setShowTranscript(false);
   }
 
-  const transcriptLen = content?.transcript.length ?? 1;
-  const progress = Math.min((charIndex / transcriptLen) * 100, 100);
-  const currentTime = Math.floor((charIndex / transcriptLen) * (content?.duration ?? 0));
+  // Progress values
+  const displayDuration = useHtmlAudio ? audioDuration : (content?.duration ?? 0);
+  const displayCurrentTime = useHtmlAudio ? audioCurrentTime : Math.floor((charIndex / (content?.transcript.length ?? 1)) * (content?.duration ?? 0));
+  const progress = displayDuration > 0 ? Math.min((displayCurrentTime / displayDuration) * 100, 100) : 0;
   const isPresetSelected = !useOtherKeyword && PRESET_TOPICS.includes(settings.topic);
 
   return (
     <div className="flex flex-col min-h-screen">
+      {/* Hidden HTML audio element for Gemini TTS output */}
+      {audioUrl && (
+        <audio
+          ref={audioRef}
+          src={audioUrl}
+          onTimeUpdate={handleAudioTimeUpdate}
+          onEnded={handleAudioEnded}
+          onLoadedMetadata={handleAudioLoadedMetadata}
+          preload="auto"
+        />
+      )}
+
       <ModuleHeader
         title="Listening"
         icon={<Headphones className="w-4 h-4 text-orange-500" />}
@@ -642,6 +735,13 @@ export default function ListeningPage() {
                   </div>
                 )}
 
+                {useHtmlAudio && (
+                  <div className="flex items-center gap-1.5 text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+                    <Volume2 className="w-3.5 h-3.5 flex-shrink-0" />
+                    <span>Powered by Gemini 3.8 TTS — natural {settings.language} voice</span>
+                  </div>
+                )}
+
                 {/* Play button */}
                 <div className="flex flex-col items-center gap-4">
                   <button
@@ -656,8 +756,8 @@ export default function ListeningPage() {
                     )}
                   </button>
                   <div className="text-center">
-                    <span className="text-2xl font-bold tabular-nums">{formatTime(currentTime)}</span>
-                    <span className="text-muted-foreground text-sm"> / {formatTime(content.duration)}</span>
+                    <span className="text-2xl font-bold tabular-nums">{formatTime(displayCurrentTime)}</span>
+                    <span className="text-muted-foreground text-sm"> / {formatTime(displayDuration)}</span>
                   </div>
                 </div>
 
@@ -771,6 +871,43 @@ export default function ListeningPage() {
                     </CardContent>
                   </Card>
 
+                  {/* Full-script audio player */}
+                  {content && (
+                    <Card className="overflow-hidden">
+                      <CardContent className="pt-5 pb-5 space-y-3">
+                        <div className="flex items-center gap-2 text-sm font-medium">
+                          <Volume2 className="w-4 h-4 text-orange-500" />
+                          Listen to the full script
+                        </div>
+                        {audioUrl ? (
+                          <audio
+                            controls
+                            src={audioUrl}
+                            className="w-full h-10 rounded-lg"
+                            style={{ accentColor: "#fb923c" }}
+                          />
+                        ) : (
+                          <AudioScriptPlayer
+                            transcript={content.transcript}
+                            language={settings.language}
+                            level={settings.level}
+                          />
+                        )}
+                        <button
+                          onClick={() => setShowTranscript(!showTranscript)}
+                          className="w-full text-sm text-primary hover:underline min-h-[44px] text-center"
+                        >
+                          {showTranscript ? "Hide" : "Show"} transcript
+                        </button>
+                        {showTranscript && (
+                          <div className="bg-muted/50 rounded-xl p-4 text-sm leading-relaxed border">
+                            {content.transcript}
+                          </div>
+                        )}
+                      </CardContent>
+                    </Card>
+                  )}
+
                   <div className="space-y-4">
                     <h2 className="font-semibold text-lg">Answer Review</h2>
                     {questions.map((q) => {
@@ -818,5 +955,59 @@ export default function ListeningPage() {
         )}
       </main>
     </div>
+  );
+}
+
+// Fallback audio player using Web Speech API (shown on results when TTS API wasn't available)
+function AudioScriptPlayer({
+  transcript,
+  language,
+  level,
+}: {
+  transcript: string;
+  language: Language;
+  level: Level;
+}) {
+  const [isPlaying, setIsPlaying] = useState(false);
+  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+
+  const LANG_BCP47: Record<Language, string> = {
+    English: "en-US", French: "fr-FR", Spanish: "es-ES",
+    Japanese: "ja-JP", Mandarin: "zh-CN", Vietnamese: "vi-VN",
+  };
+
+  useEffect(() => {
+    return () => { window.speechSynthesis?.cancel(); };
+  }, []);
+
+  function toggle() {
+    const synth = window.speechSynthesis;
+    if (isPlaying) {
+      synth.cancel();
+      setIsPlaying(false);
+      return;
+    }
+    const lang = LANG_BCP47[language] ?? "en-US";
+    const utt = new SpeechSynthesisUtterance(transcript);
+    utt.lang = lang;
+    utt.rate = ["A1", "A2"].includes(level) ? 0.85 : 1.0;
+    const voices = synth.getVoices();
+    const match = voices.find((v) => v.lang.startsWith(lang.split("-")[0]));
+    if (match) utt.voice = match;
+    utt.onend = () => setIsPlaying(false);
+    utt.onerror = () => setIsPlaying(false);
+    utteranceRef.current = utt;
+    synth.speak(utt);
+    setIsPlaying(true);
+  }
+
+  return (
+    <button
+      onClick={toggle}
+      className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-muted hover:bg-accent text-sm font-medium transition-colors min-h-[44px]"
+    >
+      {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+      {isPlaying ? "Stop" : "Play"} script (device voice)
+    </button>
   );
 }
