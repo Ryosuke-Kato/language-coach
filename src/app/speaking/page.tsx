@@ -21,6 +21,7 @@ import { ModuleHeader } from "@/components/shared/ModuleHeader";
 import { StepIndicator } from "@/components/shared/StepIndicator";
 import { QuotaBanner } from "@/components/shared/QuotaBanner";
 import { QUOTA_EXCEEDED_CODE } from "@/lib/geminiErrors";
+import { safeJson } from "@/lib/utils";
 import { RecordingCharacter } from "@/components/speaking/RecordingCharacter";
 import type {
   TimeLimit,
@@ -156,11 +157,12 @@ export default function SpeakingPage() {
       });
 
       if (!tRes.ok) {
-        const tErr = await tRes.json().catch(() => ({}));
-        if (tErr.code === QUOTA_EXCEEDED_CODE) { setQuotaError(tErr.error); setStep("recording"); return; }
-        throw new Error(tErr.error ?? "Transcription failed");
+        const tErr = await safeJson(tRes) ?? {};
+        if ((tErr as Record<string,unknown>).code === QUOTA_EXCEEDED_CODE) { setQuotaError((tErr as Record<string,unknown>).error as string); setStep("recording"); return; }
+        throw new Error(((tErr as Record<string,unknown>).error as string) ?? `Server error (${tRes.status}) — please try again`);
       }
-      const { transcript, detectedLanguage } = await tRes.json();
+      const tData = await safeJson(tRes);
+      const { transcript, detectedLanguage } = (tData ?? {}) as { transcript: string; detectedLanguage: string };
 
       setProcessingMsg("Analyzing your language skills...");
 
@@ -174,11 +176,18 @@ export default function SpeakingPage() {
       });
 
       if (!fRes.ok) {
-        const fErr = await fRes.json().catch(() => ({}));
-        if (fErr.code === QUOTA_EXCEEDED_CODE) { setQuotaError(fErr.error); setStep("recording"); return; }
-        throw new Error(fErr.error ?? "Feedback failed");
+        const fErr = await safeJson(fRes) ?? {};
+        if ((fErr as Record<string,unknown>).code === QUOTA_EXCEEDED_CODE) { setQuotaError((fErr as Record<string,unknown>).error as string); setStep("recording"); return; }
+        throw new Error(((fErr as Record<string,unknown>).error as string) ?? `Server error (${fRes.status}) — please try again`);
       }
-      const fData = await fRes.json();
+      const fData = (await safeJson(fRes)) as {
+        overallScore: number;
+        summary: string;
+        points: SpeakingFeedback["points"];
+        detectedLanguage?: string;
+        quizQuestions?: QuizQuestion[];
+      } | null;
+      if (!fData) throw new Error("Feedback response was not valid JSON — please try again");
 
       setFeedback({
         overallScore: fData.overallScore,

@@ -27,6 +27,7 @@ import { ModuleHeader } from "@/components/shared/ModuleHeader";
 import { StepIndicator } from "@/components/shared/StepIndicator";
 import { QuotaBanner } from "@/components/shared/QuotaBanner";
 import { QUOTA_EXCEEDED_CODE } from "@/lib/geminiErrors";
+import { safeJson, fetchWithTimeout } from "@/lib/utils";
 import type {
   Language,
   Level,
@@ -299,17 +300,18 @@ export default function ListeningPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(settings),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        if (data.code === QUOTA_EXCEEDED_CODE) { setQuotaError(data.error); setStep("settings"); return; }
-        throw new Error(data.error ?? "Generation failed");
+      const data = (await safeJson(res)) as ListeningContent | null;
+      if (!res.ok || !data) {
+        const err = data as unknown as { code?: string; error?: string } | null;
+        if (err?.code === QUOTA_EXCEEDED_CODE) { setQuotaError(err.error!); setStep("settings"); return; }
+        throw new Error(err?.error ?? `Server error (${res.status}) — please try again`);
       }
       setContent(data);
       setCharIndex(0);
 
       setLoadingMsg("Generating quiz & audio...");
 
-      // Fetch quiz and TTS audio in parallel
+      // Quiz and TTS run in parallel; TTS has a 30 s timeout (non-fatal if it misses)
       const [qRes, ttsRes] = await Promise.all([
         fetch("/api/listening/quiz", {
           method: "POST",
@@ -320,30 +322,35 @@ export default function ListeningPage() {
             level: settings.level,
           }),
         }),
-        fetch("/api/listening/tts", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            transcript: data.transcript,
-            language: settings.language,
-          }),
-        }),
+        fetchWithTimeout(
+          "/api/listening/tts",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              transcript: data.transcript,
+              language: settings.language,
+            }),
+          },
+          30_000
+        ).catch(() => null),  // TTS timeout / network error is non-fatal
       ]);
 
-      const qData = await qRes.json();
-      if (!qRes.ok) {
-        if (qData.code === QUOTA_EXCEEDED_CODE) { setQuotaError(qData.error); setStep("settings"); return; }
-        throw new Error(qData.error ?? "Quiz generation failed");
+      const qData = await safeJson(qRes);
+      if (!qRes.ok || !qData) {
+        const qErr = qData as unknown as { code?: string; error?: string } | null;
+        if (qErr?.code === QUOTA_EXCEEDED_CODE) { setQuotaError(qErr.error!); setStep("settings"); return; }
+        throw new Error(qErr?.error ?? `Server error (${qRes.status}) — please try again`);
       }
-      setQuestions(qData.questions ?? []);
+      setQuestions(((qData as Record<string, unknown>).questions as QuizQuestion[]) ?? []);
 
       // TTS audio (non-fatal if it fails — falls back to Web Speech API)
-      if (ttsRes.ok) {
-        const ttsData = await ttsRes.json();
-        if (ttsData.audio) {
-          const mimeType = ttsData.mimeType ?? "audio/wav";
-          const bytes = Uint8Array.from(atob(ttsData.audio), (c) => c.charCodeAt(0));
-          const blob = new Blob([bytes], { type: mimeType });
+      if (ttsRes?.ok) {
+        const ttsData = await safeJson(ttsRes);
+        if (ttsData && (ttsData as Record<string, unknown>).audio) {
+          const { audio, mimeType } = ttsData as { audio: string; mimeType?: string };
+          const bytes = Uint8Array.from(atob(audio), (c) => c.charCodeAt(0));
+          const blob = new Blob([bytes], { type: mimeType ?? "audio/wav" });
           setAudioUrl(URL.createObjectURL(blob));
         }
       }
