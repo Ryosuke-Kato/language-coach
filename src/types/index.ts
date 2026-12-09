@@ -57,3 +57,64 @@ export type SpeakingStep =
   | "feedback"
   | "quiz"
   | "results";
+
+// ── Exam Speaking module types ──────────────────────────────────────────────
+
+export type ExamType = "tcf" | "francisation-qc";
+export type TCFLevel = "B2";
+export type FrancisationLevel = "4" | "5";
+export type ExamLevel = TCFLevel | FrancisationLevel;
+export type ExamTaskType = "monologue" | "interaction" | "debate";
+
+/** A scenario seed stored in the data bank. The AI expands this into a full instruction. */
+export interface ExamScenario {
+  id: string;
+  taskType: ExamTaskType;
+  topic: string;
+  title: string;
+  examinerRole: string;
+  situationSeed: string;
+  keyFunctions: string[];
+  numTurns: 1 | 2 | 3;
+  durationPerTurnSeconds: number;
+}
+
+/** The expanded instruction returned by /api/speaking/exam/scenario. */
+export interface ExamInstruction {
+  scenarioId: string;
+  exam: ExamType;
+  level: ExamLevel;
+  taskType: ExamTaskType;
+  title: string;
+  instruction: string;
+  examinerRole: string;
+  examinerTurns: string[];
+  durationPerTurnSeconds: number;
+}
+
+export interface ExamFeedbackScores {
+  fluency: number;   // 1–5
+  lexical: number;   // 1–5
+  grammar: number;   // 1–5
+}
+
+export interface ExamFeedback {
+  scores: ExamFeedbackScores;
+  bandEquivalent: string;
+  feedback: {
+    fluency: string;
+    lexical: string;
+    grammar: string;
+  };
+  suggestedResponse: string;
+  overallComment: string;
+}
+
+export type ExamStep =
+  | "select"
+  | "loading"
+  | "instruction"
+  | "recording"
+  | "processing"
+  | "feedback"
+  | "results";
