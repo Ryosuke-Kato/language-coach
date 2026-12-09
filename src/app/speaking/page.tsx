@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect, useCallback } from "react";
+import { useRouter } from "next/navigation";
 import {
   Mic,
   Square,
@@ -9,6 +10,7 @@ import {
   Star,
   RefreshCw,
   FlaskConical,
+  GraduationCap,
 } from "lucide-react";
 
 const IS_DEMO = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
@@ -58,6 +60,7 @@ const CATEGORY_EMOJI: Record<string, string> = {
 };
 
 export default function SpeakingPage() {
+  const router = useRouter();
   const [step, setStep] = useState<SpeakingStep>("settings");
   const [settings, setSettings] = useState<SpeakingSettings>({
     timeLimit: 1,
@@ -252,7 +255,7 @@ export default function SpeakingPage() {
   return (
     <div className="flex flex-col min-h-screen">
       <ModuleHeader
-        title="Speaking"
+        title="Expression libre"
         icon={<Mic className="w-4 h-4 text-blue-500" />}
         accentColor="bg-blue-100"
       />
@@ -263,6 +266,23 @@ export default function SpeakingPage() {
             <QuotaBanner message={quotaError} onDismiss={() => setQuotaError(null)} />
           </div>
         )}
+        {/* Mode switcher */}
+        {step === "settings" && (
+          <div className="mb-6 p-1 bg-slate-100 rounded-xl flex gap-1">
+            <div className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg bg-white shadow-sm text-sm font-semibold text-blue-700">
+              <Mic className="w-4 h-4" />
+              Expression libre
+            </div>
+            <button
+              onClick={() => router.push("/speaking/exam")}
+              className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg text-sm font-medium text-slate-500 hover:bg-white hover:text-indigo-600 transition-all"
+            >
+              <GraduationCap className="w-4 h-4" />
+              Pratique d&apos;examen
+            </button>
+          </div>
+        )}
+
         {/* Step indicator */}
         <div className="flex items-center justify-between mb-6 sm:mb-8">
           <StepIndicator
