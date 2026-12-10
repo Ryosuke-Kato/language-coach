@@ -66,7 +66,7 @@ export type FrancisationLevel = "4" | "5";
 export type ExamLevel = TCFLevel | FrancisationLevel;
 export type ExamTaskType = "monologue" | "interaction" | "debate";
 
-/** A scenario seed stored in the data bank. The AI expands this into a full instruction. */
+/** A scenario seed stored in the Option-C bank. The AI expands this into a full instruction. */
 export interface ExamScenario {
   id: string;
   taskType: ExamTaskType;
@@ -77,6 +77,25 @@ export interface ExamScenario {
   keyFunctions: string[];
   numTurns: 1 | 2 | 3;
   durationPerTurnSeconds: number;
+}
+
+/**
+ * A fully pre-written scenario (Option-B bank).
+ * No AI call is required — `instruction` and `examinerTurns` are ready to use directly.
+ */
+export interface ExamScenarioBanked {
+  id: string;
+  taskType: ExamTaskType;
+  topic: string;
+  title: string;
+  examinerRole: string;
+  /** Student-facing task description shown on the instruction screen. */
+  instruction: string;
+  /** One pre-written opening/follow-up line per candidate turn. */
+  examinerTurns: string[];
+  numTurns: 1 | 2 | 3;
+  durationPerTurnSeconds: number;
+  keyFunctions: string[];
 }
 
 /** The expanded instruction returned by /api/speaking/exam/scenario. */

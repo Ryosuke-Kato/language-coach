@@ -61,7 +61,7 @@ export default function Home() {
               </div>
             </Link>
 
-            <Link href="/speaking" className="group block">
+            <Link href="/speaking/exam" className="group block">
               <div className="relative overflow-hidden rounded-2xl border border-border bg-card p-5 sm:p-6 active:scale-[0.98] hover:shadow-lg hover:border-primary/30 transition-all duration-200 sm:hover:-translate-y-1">
                 <div className="w-14 h-14 rounded-2xl bg-blue-100 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform shrink-0">
                   <Mic className="w-7 h-7 text-blue-500" />
