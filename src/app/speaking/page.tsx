@@ -255,7 +255,7 @@ export default function SpeakingPage() {
   return (
     <div className="flex flex-col min-h-screen">
       <ModuleHeader
-        title="Expression libre"
+        title="Free Speaking"
         icon={<Mic className="w-4 h-4 text-blue-500" />}
         accentColor="bg-blue-100"
       />
@@ -271,14 +271,14 @@ export default function SpeakingPage() {
           <div className="mb-6 p-1 bg-slate-100 rounded-xl flex gap-1">
             <div className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg bg-white shadow-sm text-sm font-semibold text-blue-700">
               <Mic className="w-4 h-4" />
-              Expression libre
+              Free Speaking
             </div>
             <button
               onClick={() => router.push("/speaking/exam")}
               className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg text-sm font-medium text-slate-500 hover:bg-white hover:text-indigo-600 transition-all"
             >
               <GraduationCap className="w-4 h-4" />
-              Pratique d&apos;examen
+              Exam Practice
             </button>
           </div>
         )}
