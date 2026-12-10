@@ -40,39 +40,34 @@ export async function POST(req: NextRequest) {
     }
 
     const examLabel = exam === "tcf"
-      ? `TCF (Test de Connaissance du Français) niveau ${level}`
-      : `Francisation du Québec — Niveau ${level}`;
+      ? `TCF niveau ${level}`
+      : `Francisation du Québec Niveau ${level}`;
 
     const numTurns = seed.numTurns;
-    const turnDesc =
-      numTurns === 1
-        ? "1 tour de parole (monologue)"
-        : `${numTurns} tours de parole (dialogue avec l'examinateur)`;
 
+    // Ask Gemini only for the examiner turns — the instruction comes straight
+    // from the seed, so the AI output is small and fast (1-3 short sentences).
     const interaction = await ai.interactions.create({
       model: "gemini-4-hydrogen",
       system_instruction:
-        `Tu es un concepteur d'exercices pour l'examen ${examLabel}. ` +
-        `Tu génères des instructions d'exercices de production orale réalistes et détaillées en français.`,
+        `Tu es examinateur pour l'examen ${examLabel}. Génère ${numTurns} réplique(s) naturelle(s) en français.`,
       input:
-        `Génère un exercice de production orale à partir de ce scénario:\n\n` +
-        `Titre: ${seed.title}\n` +
-        `Type: ${seed.taskType}\n` +
-        `Sujet: ${seed.topic}\n` +
-        `Rôle de l'examinateur: ${seed.examinerRole}\n` +
-        `Situation de départ: ${seed.situationSeed}\n` +
-        `Fonctions langagières clés: ${seed.keyFunctions.join(", ")}\n` +
-        `Nombre de tours: ${turnDesc}\n\n` +
-        `Génère:\n` +
-        `1. "instruction": Une instruction claire (3-4 phrases) expliquant exactement ce que l'étudiant doit faire. Commence par "Dans cet exercice, ...". Inclus le contexte et les attentes.\n` +
-        `2. "examinerTurns": Un tableau de ${numTurns} répliques de l'examinateur (en ordre), naturelles et adaptées à l'examen ${examLabel}.\n\n` +
-        `Retourne exactement ce JSON (rien d'autre):\n` +
-        `{"instruction": "...", "examinerTurns": ["...", ...]}\n`,
+        `Scénario: ${seed.title}\n` +
+        `Rôle: ${seed.examinerRole}\n` +
+        `Situation: ${seed.situationSeed}\n\n` +
+        `Génère exactement ${numTurns} réplique(s) d'examinateur pour lancer et guider la conversation.\n` +
+        `Retourne uniquement ce JSON: {"examinerTurns": ["...", ...]}\n`,
       response_format: { type: "text", mime_type: "application/json" },
       store: false,
     });
 
     const generated = JSON.parse(interaction.output_text ?? "{}");
+
+    // Build instruction from the seed — no extra AI call needed.
+    const instruction =
+      `Dans cet exercice, vous allez pratiquer une situation de type « ${seed.taskType} » ` +
+      `pour l'examen ${examLabel}. ${seed.situationSeed} ` +
+      `Utilisez les fonctions langagières suivantes : ${seed.keyFunctions.join(", ")}.`;
 
     return NextResponse.json({
       scenarioId: seed.id,
@@ -80,9 +75,9 @@ export async function POST(req: NextRequest) {
       level,
       taskType: seed.taskType,
       title: seed.title,
-      instruction: generated.instruction ?? seed.situationSeed,
+      instruction,
       examinerRole: seed.examinerRole,
-      examinerTurns: generated.examinerTurns ?? [seed.situationSeed],
+      examinerTurns: (generated.examinerTurns as string[]) ?? [seed.situationSeed],
       durationPerTurnSeconds: seed.durationPerTurnSeconds,
     });
   } catch (err: unknown) {
