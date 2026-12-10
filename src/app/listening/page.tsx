@@ -102,6 +102,7 @@ export default function ListeningPage() {
   const [otherKeywordValue, setOtherKeywordValue] = useState("");
   const [detectedTopics, setDetectedTopics] = useState<string[]>([]);
   const [isAnalyzingImage, setIsAnalyzingImage] = useState(false);
+  const [imageAnalysisError, setImageAnalysisError] = useState<string | null>(null);
   const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
 
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
@@ -382,21 +383,31 @@ export default function ListeningPage() {
 
     setIsAnalyzingImage(true);
     setDetectedTopics([]);
+    setImageAnalysisError(null);
 
     try {
       const formData = new FormData();
       formData.append("image", file);
-      const res = await fetch("/api/listening/analyze-image", {
-        method: "POST",
-        body: formData,
-      });
-      if (!res.ok) throw new Error("Analysis failed");
-      const data = await res.json();
+      const res = await fetchWithTimeout(
+        "/api/listening/analyze-image",
+        { method: "POST", body: formData },
+        65_000
+      );
+      const data = await safeJson<{ topics?: string[]; code?: string; error?: string }>(res);
+      if (!res.ok || !data) {
+        if (data?.code === QUOTA_EXCEEDED_CODE) {
+          setQuotaError(data.error!);
+          return;
+        }
+        throw new Error(data?.error ?? `Server error (${res.status}) — please try again`);
+      }
       const topics: string[] = data.topics ?? [];
+      if (topics.length === 0) throw new Error("No topics detected — try a different image");
       setDetectedTopics(topics);
-      if (topics.length > 0) setSettings((s) => ({ ...s, topic: topics[0] }));
+      setSettings((s) => ({ ...s, topic: topics[0] }));
     } catch (err) {
-      console.error(err);
+      console.error("Image analysis error:", err);
+      setImageAnalysisError(err instanceof Error ? err.message : "Analysis failed — please try again");
     } finally {
       setIsAnalyzingImage(false);
     }
@@ -420,6 +431,7 @@ export default function ListeningPage() {
 
   function handleTopicModeChange(mode: TopicMode) {
     setTopicMode(mode);
+    setImageAnalysisError(null);
     if (mode === "keyword") {
       setSettings((s) => ({ ...s, topic: "Travel" }));
       setUseOtherKeyword(false);
@@ -653,6 +665,13 @@ export default function ListeningPage() {
                       <div className="flex items-center gap-2 text-sm text-muted-foreground">
                         <Loader2 className="w-4 h-4 animate-spin" />
                         Identifying topics from image…
+                      </div>
+                    )}
+
+                    {imageAnalysisError && !isAnalyzingImage && (
+                      <div className="flex items-start gap-2 text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5">
+                        <span className="shrink-0 mt-0.5">⚠️</span>
+                        <span>{imageAnalysisError}</span>
                       </div>
                     )}
 
