@@ -25,7 +25,7 @@ import { ModuleHeader } from "@/components/shared/ModuleHeader";
 import { StepIndicator } from "@/components/shared/StepIndicator";
 import { QuotaBanner } from "@/components/shared/QuotaBanner";
 import { QUOTA_EXCEEDED_CODE } from "@/lib/geminiErrors";
-import { safeJson } from "@/lib/utils";
+import { safeJson, fetchWithTimeout } from "@/lib/utils";
 import { EXAM_META } from "@/data/exams";
 import type {
   ExamType,
@@ -37,7 +37,7 @@ import type {
 
 const IS_DEMO = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
 
-const STEPS = ["Examen", "Consigne", "Enregistrement", "Résultats"];
+const STEPS = ["Exam", "Instructions", "Recording", "Results"];
 const STEP_MAP: Record<ExamStep, number> = {
   select: 0,
   loading: 0,
@@ -49,10 +49,10 @@ const STEP_MAP: Record<ExamStep, number> = {
 };
 
 const SCORE_LABELS: Record<number, string> = {
-  1: "Insuffisant",
-  2: "Élémentaire",
-  3: "Satisfaisant",
-  4: "Bien",
+  1: "Needs work",
+  2: "Basic",
+  3: "Satisfactory",
+  4: "Good",
   5: "Excellent",
 };
 
@@ -67,7 +67,7 @@ const SCORE_COLORS: Record<number, string> = {
 const TASK_TYPE_LABELS: Record<string, string> = {
   monologue: "Monologue",
   interaction: "Interaction",
-  debate: "Débat",
+  debate: "Debate",
 };
 
 export default function ExamSpeakingPage() {
@@ -134,16 +134,20 @@ export default function ExamSpeakingPage() {
     setQuotaError(null);
 
     try {
-      const res = await fetch("/api/speaking/exam/scenario", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ exam, level }),
-      });
+      const res = await fetchWithTimeout(
+        "/api/speaking/exam/scenario",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ exam, level }),
+        },
+        65_000
+      );
       const data = await safeJson(res);
       if (!res.ok || !data) {
         const err = data as unknown as { code?: string; error?: string } | null;
         if (err?.code === QUOTA_EXCEEDED_CODE) { setQuotaError(err.error!); setStep("select"); return; }
-        throw new Error(err?.error ?? `Erreur serveur (${res.status})`);
+        throw new Error(err?.error ?? `Server error (${res.status}) — please try again`);
       }
       setInstruction(data as unknown as ExamInstruction);
       setCurrentTurn(0);
@@ -153,7 +157,7 @@ export default function ExamSpeakingPage() {
     } catch (err) {
       console.error(err);
       setStep("select");
-      alert(`Impossible de charger le scénario : ${err instanceof Error ? err.message : String(err)}`);
+      alert(`Failed to load scenario: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
@@ -177,7 +181,7 @@ export default function ExamSpeakingPage() {
       setElapsed(0);
       setIsRecording(true);
     } catch {
-      alert("Veuillez autoriser l'accès au microphone pour enregistrer votre réponse.");
+      alert("Please allow microphone access to record your response.");
     }
   }
 
@@ -192,7 +196,7 @@ export default function ExamSpeakingPage() {
       return;
     }
 
-    setProcessingMsg("Transcription en cours...");
+    setProcessingMsg("Transcribing your response...");
     setStep("processing");
 
     try {
@@ -203,7 +207,7 @@ export default function ExamSpeakingPage() {
       if (!res.ok || !tData) {
         const err = tData as unknown as { code?: string; error?: string } | null;
         if (err?.code === QUOTA_EXCEEDED_CODE) { setQuotaError(err.error!); setStep("recording"); return; }
-        throw new Error(err?.error ?? `Erreur serveur (${res.status})`);
+        throw new Error(err?.error ?? `Server error (${res.status}) — please try again`);
       }
       const { transcript } = tData as { transcript: string; detectedLanguage: string };
       const updated = [...userTranscripts];
@@ -213,7 +217,7 @@ export default function ExamSpeakingPage() {
     } catch (err) {
       console.error(err);
       setStep("recording");
-      alert(`Erreur de transcription : ${err instanceof Error ? err.message : String(err)}`);
+      alert(`Transcription failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
@@ -231,26 +235,30 @@ export default function ExamSpeakingPage() {
   async function submitForFeedback() {
     if (!instruction) return;
     setStep("processing");
-    setProcessingMsg("Analyse de votre performance...");
+    setProcessingMsg("Analyzing your performance...");
 
     try {
-      const res = await fetch("/api/speaking/exam/feedback", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          exam: instruction.exam,
-          level: instruction.level,
-          taskType: instruction.taskType,
-          title: instruction.title,
-          examinerTurns: instruction.examinerTurns,
-          userTranscripts,
-        }),
-      });
+      const res = await fetchWithTimeout(
+        "/api/speaking/exam/feedback",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            exam: instruction.exam,
+            level: instruction.level,
+            taskType: instruction.taskType,
+            title: instruction.title,
+            examinerTurns: instruction.examinerTurns,
+            userTranscripts,
+          }),
+        },
+        65_000
+      );
       const data = await safeJson(res);
       if (!res.ok || !data) {
         const err = data as unknown as { code?: string; error?: string } | null;
         if (err?.code === QUOTA_EXCEEDED_CODE) { setQuotaError(err.error!); setStep("recording"); return; }
-        throw new Error(err?.error ?? `Erreur serveur (${res.status})`);
+        throw new Error(err?.error ?? `Server error (${res.status}) — please try again`);
       }
       setFeedback(data as unknown as ExamFeedback);
       setShowSuggestedResponse(false);
@@ -258,7 +266,7 @@ export default function ExamSpeakingPage() {
     } catch (err) {
       console.error(err);
       setStep("recording");
-      alert(`Erreur d'évaluation : ${err instanceof Error ? err.message : String(err)}`);
+      alert(`Feedback failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
@@ -305,7 +313,7 @@ export default function ExamSpeakingPage() {
   return (
     <div className="min-h-screen bg-gradient-to-br from-indigo-50 via-white to-purple-50 pb-20">
       <ModuleHeader
-        title="Expression Orale — Examen"
+        title="Oral Exam Practice"
         icon={<GraduationCap className="w-4 h-4 text-indigo-600" />}
         accentColor="bg-indigo-100"
       />
@@ -317,7 +325,7 @@ export default function ExamSpeakingPage() {
           className="flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-700 transition-colors"
         >
           <ArrowLeft className="w-4 h-4" />
-          Expression libre
+          Free Speaking
         </button>
 
         {quotaError && (
@@ -330,7 +338,7 @@ export default function ExamSpeakingPage() {
         {(step === "select") && (
           <div className="space-y-5">
             <div>
-              <h2 className="text-lg font-semibold text-slate-800 mb-3">Choisissez votre examen</h2>
+              <h2 className="text-lg font-semibold text-slate-800 mb-3">Choose your exam</h2>
               <div className="space-y-3">
                 {(Object.keys(EXAM_META) as ExamType[]).map((e) => (
                   <div
@@ -352,7 +360,7 @@ export default function ExamSpeakingPage() {
 
             {exam && (
               <div>
-                <h2 className="text-lg font-semibold text-slate-800 mb-3">Choisissez votre niveau</h2>
+                <h2 className="text-lg font-semibold text-slate-800 mb-3">Choose your level</h2>
                 <div className="flex flex-wrap gap-3">
                   {EXAM_META[exam].levels.map((l) => (
                     <button
@@ -376,7 +384,7 @@ export default function ExamSpeakingPage() {
               disabled={!exam || !level}
               className="w-full bg-indigo-600 hover:bg-indigo-700 text-white py-3 rounded-xl text-base font-semibold"
             >
-              Commencer la pratique
+              Start Practice
               <ChevronRight className="w-5 h-5 ml-1" />
             </Button>
           </div>
@@ -387,8 +395,8 @@ export default function ExamSpeakingPage() {
           <Card className="rounded-2xl border-0 shadow-md">
             <CardContent className="pt-8 pb-8 flex flex-col items-center gap-4 text-center">
               <Loader2 className="w-10 h-10 text-indigo-500 animate-spin" />
-              <p className="text-slate-600 font-medium">Génération du scénario en cours…</p>
-              <p className="text-sm text-slate-400">L&apos;IA prépare votre exercice personnalisé</p>
+              <p className="text-slate-600 font-medium">Generating your scenario…</p>
+              <p className="text-sm text-slate-400">AI is preparing your personalised exercise</p>
             </CardContent>
           </Card>
         )}
@@ -417,19 +425,19 @@ export default function ExamSpeakingPage() {
                 </div>
 
                 <div className="bg-indigo-50 rounded-xl p-4">
-                  <p className="text-sm font-semibold text-indigo-700 mb-1.5">Consigne</p>
+                  <p className="text-sm font-semibold text-indigo-700 mb-1.5">Instructions</p>
                   <p className="text-slate-700 leading-relaxed">{instruction.instruction}</p>
                 </div>
 
                 <div className="space-y-2">
                   <p className="text-sm font-semibold text-slate-600 flex items-center gap-1.5">
                     <MessageSquare className="w-4 h-4" />
-                    Rôle de l&apos;examinateur : <span className="font-normal text-slate-500">{instruction.examinerRole}</span>
+                    Examiner role: <span className="font-normal text-slate-500">{instruction.examinerRole}</span>
                   </p>
                   <p className="text-sm text-slate-500">
                     {totalTurns === 1
-                      ? `1 tour · ${formatTime(durationPerTurn)} maximum`
-                      : `${totalTurns} tours · ${formatTime(durationPerTurn)} par tour`}
+                      ? `1 turn · ${formatTime(durationPerTurn)} max`
+                      : `${totalTurns} turns · ${formatTime(durationPerTurn)} per turn`}
                   </p>
                 </div>
               </CardContent>
@@ -440,7 +448,7 @@ export default function ExamSpeakingPage() {
               className="w-full bg-indigo-600 hover:bg-indigo-700 text-white py-3 rounded-xl text-base font-semibold"
             >
               <Mic className="w-5 h-5 mr-2" />
-              Commencer l&apos;enregistrement
+              Start Recording
             </Button>
           </div>
         )}
@@ -472,7 +480,7 @@ export default function ExamSpeakingPage() {
                 <CardContent className="pt-4 pb-4 space-y-2">
                   <p className="text-xs font-semibold text-green-700 flex items-center gap-1.5">
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    Tour {i + 1} enregistré
+                    Turn {i + 1} recorded
                   </p>
                   <div className="bg-white rounded-lg p-3 text-xs text-slate-500 italic">
                     &ldquo;{instruction.examinerTurns[i]}&rdquo;
@@ -492,7 +500,7 @@ export default function ExamSpeakingPage() {
                     </div>
                     <div>
                       <p className="text-xs font-semibold text-indigo-600 mb-1">
-                        {instruction.examinerRole} — Tour {currentTurn + 1} / {totalTurns}
+                        {instruction.examinerRole} — Turn {currentTurn + 1} / {totalTurns}
                       </p>
                       <p className="text-slate-700 leading-relaxed">
                         {instruction.examinerTurns[currentTurn]}
@@ -506,7 +514,7 @@ export default function ExamSpeakingPage() {
                       <div className="flex justify-between text-xs text-slate-500">
                         <span className="text-red-500 font-medium flex items-center gap-1">
                           <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse inline-block" />
-                          Enregistrement
+                          Recording
                         </span>
                         <span>{formatTime(timeLeft)} restant</span>
                       </div>
@@ -524,7 +532,7 @@ export default function ExamSpeakingPage() {
                             className="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl"
                           >
                             <Mic className="w-4 h-4 mr-2" />
-                            Simuler l&apos;enregistrement (démo)
+                            Simulate recording (demo)
                           </Button>
                         ) : (
                           <Button
@@ -532,7 +540,7 @@ export default function ExamSpeakingPage() {
                             className="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl"
                           >
                             <Mic className="w-4 h-4 mr-2" />
-                            Répondre
+                            Respond
                           </Button>
                         )
                       ) : (
@@ -542,7 +550,7 @@ export default function ExamSpeakingPage() {
                           className="flex-1 border-red-300 text-red-600 hover:bg-red-50 rounded-xl"
                         >
                           <Square className="w-4 h-4 mr-2" />
-                          Terminer ma réponse
+                          Stop Recording
                         </Button>
                       )}
                     </div>
@@ -564,8 +572,8 @@ export default function ExamSpeakingPage() {
                 onClick={submitForFeedback}
                 className="w-full bg-green-600 hover:bg-green-700 text-white py-3 rounded-xl text-base font-semibold"
               >
-                <ChevronRight className="w-5 h-5 mr-2" />
-                Obtenir mon évaluation
+              <ChevronRight className="w-5 h-5 mr-2" />
+              Get My Feedback
               </Button>
             )}
 
@@ -588,7 +596,7 @@ export default function ExamSpeakingPage() {
               <CardContent className="pt-6 pb-6 space-y-2">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-indigo-200 text-sm">Niveau estimé</p>
+                    <p className="text-indigo-200 text-sm">Estimated level</p>
                     <p className="text-4xl font-bold">{feedback.bandEquivalent}</p>
                   </div>
                   <Trophy className="w-10 h-10 text-indigo-200" />
@@ -599,9 +607,9 @@ export default function ExamSpeakingPage() {
 
             {/* Three scoring dimensions */}
             {[
-              { key: "fluency" as const, label: "Fluidité et cohérence", emoji: "🌊" },
-              { key: "lexical" as const, label: "Ressources lexicales", emoji: "📚" },
-              { key: "grammar" as const, label: "Étendue et correction grammaticales", emoji: "📝" },
+              { key: "fluency" as const, label: "Fluency and Coherence", emoji: "🌊" },
+              { key: "lexical" as const, label: "Lexical Resource (Vocabulary)", emoji: "📚" },
+              { key: "grammar" as const, label: "Grammatical Range and Accuracy", emoji: "📝" },
             ].map(({ key, label, emoji }) => {
               const score = feedback.scores[key];
               return (
@@ -631,10 +639,10 @@ export default function ExamSpeakingPage() {
                 >
                   <span className="font-semibold text-amber-800 flex items-center gap-2">
                     <Lightbulb className="w-4 h-4" />
-                    Réponse suggérée
+                    Suggested Response
                   </span>
                   <span className="text-xs text-amber-600 bg-amber-100 px-2 py-1 rounded-full">
-                    {showSuggestedResponse ? "Masquer" : "Afficher"}
+                    {showSuggestedResponse ? "Hide" : "Show"}
                   </span>
                 </button>
                 {showSuggestedResponse && (
@@ -651,15 +659,15 @@ export default function ExamSpeakingPage() {
                 onClick={handleNewScenario}
                 className="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl"
               >
-                <RefreshCw className="w-4 h-4 mr-2" />
-                Nouveau scénario
+              <RefreshCw className="w-4 h-4 mr-2" />
+              New Scenario
               </Button>
               <Button
                 onClick={handleRetry}
                 variant="outline"
                 className="flex-1 rounded-xl"
               >
-                Changer d&apos;examen
+                Change Exam
               </Button>
             </div>
           </div>
