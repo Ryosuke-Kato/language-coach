@@ -269,10 +269,6 @@ export default function SpeakingPage() {
         {/* Mode switcher */}
         {step === "settings" && (
           <div className="mb-6 p-1 bg-slate-100 rounded-xl flex gap-1">
-            <div className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg bg-white shadow-sm text-sm font-semibold text-blue-700">
-              <Mic className="w-4 h-4" />
-              Free Speaking
-            </div>
             <button
               onClick={() => router.push("/speaking/exam")}
               className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg text-sm font-medium text-slate-500 hover:bg-white hover:text-indigo-600 transition-all"
@@ -280,6 +276,10 @@ export default function SpeakingPage() {
               <GraduationCap className="w-4 h-4" />
               Exam Practice
             </button>
+            <div className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg bg-white shadow-sm text-sm font-semibold text-blue-700">
+              <Mic className="w-4 h-4" />
+              Free Speaking
+            </div>
           </div>
         )}
 

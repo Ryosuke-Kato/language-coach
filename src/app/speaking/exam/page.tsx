@@ -319,14 +319,32 @@ export default function ExamSpeakingPage() {
       />
 
       <div className="max-w-2xl mx-auto px-4 pt-6 space-y-6">
-        {/* Back to speaking hub */}
-        <button
-          onClick={() => router.push("/speaking")}
-          className="flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-700 transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          Free Speaking
-        </button>
+        {/* Mode switcher */}
+        {step === "select" && (
+          <div className="p-1 bg-slate-100 rounded-xl flex gap-1">
+            <div className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg bg-white shadow-sm text-sm font-semibold text-indigo-700">
+              <GraduationCap className="w-4 h-4" />
+              Exam Practice
+            </div>
+            <button
+              onClick={() => router.push("/speaking")}
+              className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg text-sm font-medium text-slate-500 hover:bg-white hover:text-blue-600 transition-all"
+            >
+              <Mic className="w-4 h-4" />
+              Free Speaking
+            </button>
+          </div>
+        )}
+        {/* Back link when mid-session */}
+        {step !== "select" && (
+          <button
+            onClick={() => router.push("/speaking")}
+            className="flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-700 transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Free Speaking
+          </button>
+        )}
 
         {quotaError && (
           <QuotaBanner message={quotaError} onDismiss={() => setQuotaError(null)} />
