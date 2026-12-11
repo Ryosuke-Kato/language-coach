@@ -1,9 +1,11 @@
 /**
- * Helpers for detecting and surfacing Gemini API quota / rate-limit errors.
+ * Helpers for detecting and surfacing AI API quota / rate-limit errors.
  *
- * Gemini returns HTTP 429 with messages containing "RESOURCE_EXHAUSTED",
- * "quota", or "rate limit" when the free-tier limit is reached.
+ * Z.ai (GLM) returns HTTP 429 when the account balance or rate limit is
+ * exceeded.  The openai SDK surfaces this as `RateLimitError`.
  */
+
+import OpenAI from "openai";
 
 export const QUOTA_EXCEEDED_CODE = "QUOTA_EXCEEDED" as const;
 
@@ -12,8 +14,9 @@ export interface QuotaExceededError {
   code: typeof QUOTA_EXCEEDED_CODE;
 }
 
-/** Returns true when an error from the @google/genai SDK signals a quota hit. */
+/** Returns true when an error from the openai SDK (or legacy Gemini SDK) signals a quota / rate-limit hit. */
 export function isQuotaError(err: unknown): boolean {
+  if (err instanceof OpenAI.RateLimitError) return true;
   if (!(err instanceof Error)) return false;
   const msg = err.message.toLowerCase();
   return (
@@ -21,7 +24,7 @@ export function isQuotaError(err: unknown): boolean {
     msg.includes("resource has been exhausted") ||
     msg.includes("quota") ||
     msg.includes("rate limit") ||
-    msg.includes("rateLimitExceeded") ||
+    msg.includes("ratelimitexceeded") ||
     msg.includes("429")
   );
 }
@@ -29,6 +32,6 @@ export function isQuotaError(err: unknown): boolean {
 /** Standard response body returned by API routes when quota is exceeded. */
 export const QUOTA_EXCEEDED_BODY: QuotaExceededError = {
   error:
-    "You have reached the Gemini API free-tier limit. Check your usage at https://aistudio.google.com and try again later, or upgrade your plan.",
+    "You have reached the Z.ai API rate limit. Check your usage at https://open.bigmodel.cn and try again later, or top up your account balance.",
   code: QUOTA_EXCEEDED_CODE,
 };

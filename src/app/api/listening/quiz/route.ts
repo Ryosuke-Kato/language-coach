@@ -1,13 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI } from "@google/genai";
 import { requireIdentity } from "../../../../../cursor/identity";
 import { DEMO_QUIZ } from "@/lib/mockData";
 import { isQuotaError, QUOTA_EXCEEDED_BODY } from "@/lib/geminiErrors";
+import { createZaiClient, isZaiDemo, ZAI_TEXT_MODEL } from "@/lib/zai";
 
 export const maxDuration = 60;
-
-const isDemo = () =>
-  process.env.NEXT_PUBLIC_DEMO_MODE === "true" || !process.env.GEMINI_API_KEY;
 
 const ALLOWED_LANGUAGES = ["English", "French", "Spanish", "Japanese", "Mandarin", "Vietnamese"];
 const ALLOWED_LEVELS = ["A1", "A2", "B1", "B2"];
@@ -17,13 +14,13 @@ export async function POST(req: NextRequest) {
   const identity = await requireIdentity(req);
   if (identity instanceof Response) return identity;
 
-  if (isDemo()) {
+  if (isZaiDemo()) {
     await new Promise((r) => setTimeout(r, 800));
     return NextResponse.json(DEMO_QUIZ);
   }
 
   try {
-    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY, httpOptions: { apiVersion: "v1beta" } });
+    const zai = createZaiClient();
     const body = await req.json();
     const { transcript, language, level } = body;
 
@@ -38,21 +35,28 @@ export async function POST(req: NextRequest) {
     }
     const safeTranscript = String(transcript).slice(0, MAX_TRANSCRIPT_LENGTH);
 
-    const interaction = await ai.interactions.create({
-      model: "gemini-4-hydrogen",
-      system_instruction: `You are a language learning assessment expert. Create comprehension quiz questions entirely in ${language} for ${level} learners. Both the question text and all answer options must be written in ${language}.`,
-      input: `Based on this ${language} transcript, create 5 multiple-choice comprehension questions written entirely in ${language}.
+    const completion = await zai.chat.completions.create({
+      model: ZAI_TEXT_MODEL,
+      messages: [
+        {
+          role: "system",
+          content: `You are a language learning assessment expert. Create comprehension quiz questions entirely in ${language} for ${level} learners. Both the question text and all answer options must be written in ${language}.`,
+        },
+        {
+          role: "user",
+          content: `Based on this ${language} transcript, create 5 multiple-choice comprehension questions written entirely in ${language}.
 
 Transcript:
 ${safeTranscript}
 
 Return JSON: { "questions": [{ "id": 1, "question": "...", "options": ["A","B","C","D"], "correctIndex": 0 }] }
 Important: every question and every option must be in ${language}.`,
-      response_format: { type: "text", mime_type: "application/json" },
-      store: false,
+        },
+      ],
+      response_format: { type: "json_object" },
     });
 
-    const data = JSON.parse(interaction.output_text ?? "{}");
+    const data = JSON.parse(completion.choices[0].message.content ?? "{}");
     return NextResponse.json(data, {
       headers: { "cache-control": "private, no-store" },
     });
