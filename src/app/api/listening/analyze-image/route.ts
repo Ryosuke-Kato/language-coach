@@ -1,12 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI } from "@google/genai";
 import { requireIdentity } from "../../../../../cursor/identity";
 import { isQuotaError, QUOTA_EXCEEDED_BODY } from "@/lib/geminiErrors";
+import { createZaiClient, isZaiDemo, ZAI_VISION_MODEL } from "@/lib/zai";
 
 export const maxDuration = 60;
-
-const isDemo = () =>
-  process.env.NEXT_PUBLIC_DEMO_MODE === "true" || !process.env.GEMINI_API_KEY;
 
 const DEMO_TOPICS = [
   "Café Life",
@@ -23,13 +20,13 @@ export async function POST(req: NextRequest) {
   const identity = await requireIdentity(req);
   if (identity instanceof Response) return identity;
 
-  if (isDemo()) {
+  if (isZaiDemo()) {
     await new Promise((r) => setTimeout(r, 1200));
     return NextResponse.json({ topics: DEMO_TOPICS });
   }
 
   try {
-    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY, httpOptions: { apiVersion: "v1beta" } });
+    const zai = createZaiClient();
     const formData = await req.formData();
     const image = formData.get("image") as File | null;
     if (!image) {
@@ -46,18 +43,29 @@ export async function POST(req: NextRequest) {
 
     const bytes = await image.arrayBuffer();
     const base64 = Buffer.from(bytes).toString("base64");
+    const dataUrl = `data:${mimeType};base64,${base64}`;
 
-    const interaction = await ai.interactions.create({
-      model: "gemini-4-hydrogen",
-      input: [
-        { type: "image", data: base64, mime_type: mimeType },
-        { type: "text", text: `Identify 4–6 specific topics or keywords visible in this image that could serve as language learning conversation topics (e.g. places, activities, objects, situations). Be concise — 1–4 words each.\nReturn JSON: { "topics": ["...", "..."] }` },
+    const completion = await zai.chat.completions.create({
+      model: ZAI_VISION_MODEL,
+      messages: [
+        {
+          role: "user",
+          content: [
+            {
+              type: "image_url",
+              image_url: { url: dataUrl },
+            },
+            {
+              type: "text",
+              text: `Identify 4–6 specific topics or keywords visible in this image that could serve as language learning conversation topics (e.g. places, activities, objects, situations). Be concise — 1–4 words each.\nReturn JSON: { "topics": ["...", "..."] }`,
+            },
+          ],
+        },
       ],
-      response_format: { type: "text", mime_type: "application/json" },
-      store: false,
+      response_format: { type: "json_object" },
     });
 
-    const data = JSON.parse(interaction.output_text ?? "{}");
+    const data = JSON.parse(completion.choices[0].message.content ?? "{}");
     return NextResponse.json(
       { topics: data.topics ?? [] },
       { headers: { "cache-control": "private, no-store" } }

@@ -1,14 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI } from "@google/genai";
 import { requireIdentity } from "../../../../../cursor/identity";
 import { DEMO_LISTENING } from "@/lib/mockData";
 import { isQuotaError, QUOTA_EXCEEDED_BODY } from "@/lib/geminiErrors";
+import { createZaiClient, isZaiDemo, ZAI_TEXT_MODEL } from "@/lib/zai";
 
-// Allow up to 60 s — Gemini generation can take 20-40 s for longer content.
 export const maxDuration = 60;
-
-const isDemo = () =>
-  process.env.NEXT_PUBLIC_DEMO_MODE === "true" || !process.env.GEMINI_API_KEY;
 
 const ALLOWED_LANGUAGES = ["English", "French", "Spanish", "Japanese", "Mandarin", "Vietnamese"];
 const ALLOWED_LEVELS = ["A1", "A2", "B1", "B2"];
@@ -19,13 +15,13 @@ export async function POST(req: NextRequest) {
   const identity = await requireIdentity(req);
   if (identity instanceof Response) return identity;
 
-  if (isDemo()) {
+  if (isZaiDemo()) {
     await new Promise((r) => setTimeout(r, 1200));
     return NextResponse.json(DEMO_LISTENING);
   }
 
   try {
-    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY, httpOptions: { apiVersion: "v1beta" } });
+    const zai = createZaiClient();
     const body = await req.json();
     const { language, level, topic, contentType } = body;
 
@@ -48,16 +44,22 @@ export async function POST(req: NextRequest) {
     };
     const wordCount = wordCounts[level] ?? 150;
 
-    const interaction = await ai.interactions.create({
-      model: "gemini-4-hydrogen",
-      system_instruction: `You are a language learning content creator. Generate natural, engaging ${contentType} transcripts in ${language} for ${level} learners.`,
-      input: `Create a ${contentType} in ${language} at ${level} level about "${safeTopic}". Approximately ${wordCount} words.
-Return JSON: { "title": "...", "transcript": "..." }`,
-      response_format: { type: "text", mime_type: "application/json" },
-      store: false,
+    const completion = await zai.chat.completions.create({
+      model: ZAI_TEXT_MODEL,
+      messages: [
+        {
+          role: "system",
+          content: `You are a language learning content creator. Generate natural, engaging ${contentType} transcripts in ${language} for ${level} learners.`,
+        },
+        {
+          role: "user",
+          content: `Create a ${contentType} in ${language} at ${level} level about "${safeTopic}". Approximately ${wordCount} words.\nReturn JSON: { "title": "...", "transcript": "..." }`,
+        },
+      ],
+      response_format: { type: "json_object" },
     });
 
-    const data = JSON.parse(interaction.output_text ?? "{}");
+    const data = JSON.parse(completion.choices[0].message.content ?? "{}");
     const duration = Math.ceil((data.transcript.split(/\s+/).length / 130) * 60);
 
     return NextResponse.json(
