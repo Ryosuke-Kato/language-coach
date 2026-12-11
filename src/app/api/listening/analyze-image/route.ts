@@ -14,7 +14,8 @@ const DEMO_TOPICS = [
 ];
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
-const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+// Z.ai GLM-5.3-flash vision accepts only jpg/jpeg/png (no webp/gif).
+const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png"];
 
 export async function POST(req: NextRequest) {
   const identity = await requireIdentity(req);
@@ -45,8 +46,14 @@ export async function POST(req: NextRequest) {
     const base64 = Buffer.from(bytes).toString("base64");
     const dataUrl = `data:${mimeType};base64,${base64}`;
 
+    // GLM-5.3-flash always has thinking enabled. Without a reasoning_effort
+    // override it defaults to "max" which can exceed the 60-second serverless
+    // budget for a simple keyword extraction task.  "low" keeps it to a few
+    // seconds while still being accurate enough for topic suggestions.
     const completion = await zai.chat.completions.create({
       model: ZAI_VISION_MODEL,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      reasoning_effort: "low" as any,
       messages: [
         {
           role: "user",
