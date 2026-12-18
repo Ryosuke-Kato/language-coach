@@ -24,6 +24,7 @@ import { StepIndicator } from "@/components/shared/StepIndicator";
 import { QuotaBanner } from "@/components/shared/QuotaBanner";
 import { QUOTA_EXCEEDED_CODE } from "@/lib/geminiErrors";
 import { safeJson } from "@/lib/utils";
+import { blobToWavChunks, getSupportedAudioMimeType } from "@/lib/audioUtils";
 import { RecordingCharacter } from "@/components/speaking/RecordingCharacter";
 import type {
   TimeLimit,
@@ -124,7 +125,10 @@ export default function SpeakingPage() {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
 
-      const mr = new MediaRecorder(stream, { mimeType: "audio/webm" });
+      const mimeType = getSupportedAudioMimeType();
+      const mr = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
       mediaRecorderRef.current = mr;
       chunksRef.current = [];
 
@@ -133,7 +137,8 @@ export default function SpeakingPage() {
       };
 
       mr.onstop = async () => {
-        const blob = new Blob(chunksRef.current, { type: "audio/webm" });
+        const mtype = mr.mimeType || "audio/webm";
+        const blob = new Blob(chunksRef.current, { type: mtype });
         await processRecording(blob);
       };
 
@@ -148,24 +153,52 @@ export default function SpeakingPage() {
 
   async function processRecording(blob: Blob) {
     setStep("processing");
-    setProcessingMsg("Transcribing your conversation...");
+    setProcessingMsg("Converting audio...");
 
     try {
-      const formData = new FormData();
-      formData.append("audio", blob, "recording.webm");
-
-      const tRes = await fetch("/api/speaking/transcribe", {
-        method: "POST",
-        body: formData,
-      });
-
-      if (!tRes.ok) {
-        const tErr = await safeJson(tRes) ?? {};
-        if ((tErr as Record<string,unknown>).code === QUOTA_EXCEEDED_CODE) { setQuotaError((tErr as Record<string,unknown>).error as string); setStep("recording"); return; }
-        throw new Error(((tErr as Record<string,unknown>).error as string) ?? `Server error (${tRes.status}) — please try again`);
+      // Decode the browser blob (webm/mp4/etc.) and re-encode as 28-second
+      // WAV chunks that Z.ai's GLM-ASR-2512 endpoint accepts.
+      const chunks = await blobToWavChunks(blob);
+      if (chunks.length === 0) {
+        throw new Error("No audio data recorded — please try again.");
       }
-      const tData = await safeJson(tRes);
-      const { transcript, detectedLanguage } = (tData ?? {}) as { transcript: string; detectedLanguage: string };
+
+      setProcessingMsg("Transcribing your conversation...");
+      const transcriptParts: string[] = [];
+      let detectedLanguage = "";
+
+      for (const chunk of chunks) {
+        const formData = new FormData();
+        formData.append("audio", chunk, "recording.wav");
+
+        const tRes = await fetch("/api/speaking/transcribe", {
+          method: "POST",
+          body: formData,
+        });
+
+        if (!tRes.ok) {
+          const tErr = await safeJson(tRes) ?? {};
+          if ((tErr as Record<string, unknown>).code === QUOTA_EXCEEDED_CODE) {
+            setQuotaError((tErr as Record<string, unknown>).error as string);
+            setStep("recording");
+            return;
+          }
+          throw new Error(
+            ((tErr as Record<string, unknown>).error as string) ??
+              `Server error (${tRes.status}) — please try again`
+          );
+        }
+        const tData = await safeJson(tRes);
+        const { transcript: chunkText, detectedLanguage: chunkLang } = (tData ?? {}) as {
+          transcript: string;
+          detectedLanguage: string;
+        };
+        if (chunkText) transcriptParts.push(chunkText);
+        // Keep the first detected language.
+        if (!detectedLanguage && chunkLang) detectedLanguage = chunkLang;
+      }
+
+      const transcript = transcriptParts.join(" ");
 
       setProcessingMsg("Analyzing your language skills...");
 
